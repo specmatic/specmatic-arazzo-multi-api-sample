@@ -1,142 +1,40 @@
-# **From REST to Events, gRPC, and GraphQL: API Workflow Testing and Mocking with a Single Arazzo Spec**
+# Executable architecture with Specmatic and Arazzo
 
-APIs rarely work in isolation. Real-world usage involves multiple steps across synchronous REST calls, gRPC and GraphQL APIs, and asynchronous events, where the outcome of each step determines the journey a particular interaction takes. While testing individual endpoints is necessary, it's not sufficient. It is equally important to validate how those APIs and events work together as part of a real workflow.
+This demo runs the PlaceOrder workflow before any service implementation exists. The OpenAPI, AsyncAPI, Protobuf, and GraphQL SDL files define the API executable contracts. [PlaceOrder.arazzo.yaml](specifications/PlaceOrder.arazzo.yaml) connects them into an executable workflow and defines how data moves between steps, what counts as success, and when the workflow ends.
 
-Enter the [Arazzo Specification](https://www.openapis.org/arazzo-specification) V1.2, which describes complete workflows including inputs, outputs, step dependencies, and success/failure criteria, across [OpenAPI](https://www.openapis.org/) (REST), [AsyncAPI](https://www.asyncapi.com/) (events), [gRPC](https://grpc.io/, and [GraphQL](https://graphql.org/). In this sample project, we'll demonstrate how you can leverage [Specmatic Arazzo](https://specmatic.io/features/author-test-arazzo-api-workflows-drag-drop-simplicity/) to drive end-to-end API workflow testing and mocking in a completely no-code manner.
+Specmatic Enterprise starts all the API mocks with a single command. A second command runs the workflow tests against those mocks using the same Arazzo spec. This closed loop lets you check that the contracts and workflow fit together before writing service code.
 
-You will learn how Arazzo + Specmatic enables shift-left testing of entire API journeys, spanning REST, gRPC, and GraphQL operations as well as async events. You'll see how mocking complete workflows can unblock frontend teams, simulate event-driven flows, and accelerate CI pipelines. The session will also walk through the full lifecycle of how we design a multi-step journey, author or generate an Arazzo spec to capture it, and ensure both providers and consumers adhere to the same contract; thereby enabling independent, parallel development and deployment of services and components in complex, event-driven microservice architectures.
+## Run the demo
 
-This repository showcases a microservices-based architecture for product retrieval, order placement, inventory reservation, and order lifecycle management. The system combines synchronous REST, gRPC, and GraphQL APIs with asynchronous Kafka-based event processing to achieve scalability, resilience, and loose coupling.
+You’ll need the Specmatic Enterprise CLI and an active license. Run each command from the `specifications/` directory. The commands pin `protoc` to 3.21.8 for Apple Silicon compatibility.
 
----
+### Terminal 1 — Start the mocks
 
-## 📋 Prerequisites
-
-Ensure the following are installed:
-
-* **Specmatic Studio**
-- [https://www.docker.com/products/docker-desktop/](https://hub.docker.com/r/specmatic/specmatic-studio)
-
-* **Container Management Applications**
-- [Docker Desktop, Podman Desktop, Rancher Desktop, or Colima](https://docs.specmatic.io/references/docker_images.html#docker-desktop-alternatives)
-
----
-
-## 🗺 API Workflow
-
-![API Workflow](./assets/workflow.gif)
-
-## 🗺 Sequency Diagram
-
-![Sequency Diagram](./assets/flow.svg)
-
----
-
-## 🔧 Setup
-
-### Clone the project
-
-```shell
-git clone https://github.com/specmatic/specmatic-arazzo-multi-api-sample
-cd specmatic-arazzo-multi-api-sample
+```sh
+cd specifications
+PROTOC_VERSION=3.21.8 specmatic-enterprise mock PlaceOrder.arazzo.yaml
 ```
 
----
+Wait for the mocks to finish starting and leave this terminal running.
 
-## 🚀 Running the Project
+### Terminal 2 — Run the workflow tests
 
-Start the full stack using Docker Compose:
-
-```shell
-docker compose up --build
+```sh
+cd specifications
+PROTOC_VERSION=3.21.8 specmatic-enterprise test PlaceOrder.arazzo.yaml
 ```
 
-This launches the following services:
+## Scenarios
 
-| Service                  | Port  | Description                    |
-|--------------------------|-------|--------------------------------|
-| **Location gRPC**        | 50051 | Provides user location details |
-| **Products GraphQL API** | 4000  | Returns products by location   |
-| **Order API**            | 3002  | Handles order lifecycle        |
-| **Warehouse API**        | 3003  | Manages inventory operations   |
-| **Kafka**                | 9092  | Internal broker port           |
-| **Postgres**             | 5432  | Shared database                |
+| Scenario | What the workflow exercises |
+| --- | --- |
+| Default order flow | Look up the user’s location over gRPC, query products for that location over GraphQL, send an order request over Kafka, and match the reply by request ID. Use the returned order ID to reserve inventory and dispatch the order through the REST APIs. |
+| No products available | Look up the user’s location and run the product query. When GraphQL returns an empty list, the `productsIsArrayEmpty` branch ends the workflow successfully before order creation, inventory reservation, or dispatch. |
 
----
-
-## 🧩 Components
-
-### **Location Service**
-
-* Provides user-specific location details through the `location.v1.LocationService/GetUserLocation` gRPC method.
-* Serves as the authoritative source for user–location mapping.
-
-### **Products Service**
-
-* Exposes a GraphQL query to fetch products by location code.
-* Validates product availability before ordering.
-
-### **Order Service**
-
-* Consumes events from Kafka (e.g., `create-orders`).
-* Manages the order lifecycle (PENDING → ACCEPTED → OUT_FOR_DELIVERY).
-* Publishes order updates back to Kafka.
-
-### **Warehouse Service**
-
-* Reserves and confirms inventory for incoming orders.
-* Sends updates back to the Order Service through Kafka.
-
-### **Kafka**
-
-* Backbone for event-driven communication.
-* Decouples services for scalable, fault-tolerant workflows.
-
----
-
-## 🔌 Communication Model
-
-### **Synchronous gRPC Calls**
-
-Used for immediate operations:
-
-* Fetching user location details
-
-### **Synchronous GraphQL Calls**
-
-Used for immediate operations:
-
-* Retrieving available products by location
-
-### **Synchronous REST Calls**
-
-Used for immediate operations:
-
-* Getting order status
-* Updating delivery status
-
-### **Asynchronous Kafka Events**
-
-Used for background or long-running workflows:
-
-* Order creation
-* Inventory reservation
-
-This combination supports resilience, scalability, and eventual consistency.
-
----
-
-## 📦 Kafka Topics
-
-| Topic                     | Purpose                                    |
-| ------------------------- | ------------------------------------------ |
-| `create-orders`           | Initiates the order creation workflow      |
-| `wip-orders`              | Orders pending inventory confirmation      |
-| `accepted-orders`         | Orders successfully confirmed and reserved |
-
-## Execute Workflow via Codex
+The test command exits with code `0` and prints this summary:
 
 ```text
-I've started all the services in docker. I would like you to take specifications/PlaceOrder.arazzo.yaml and specifications/
-  PlaceOrder.arazzo_input.json and execute the workflow?
+Tests run: 13, Successes: 8, Failures: 0, WIP: 0, Errors: 5
 ```
+
+The CLI counts five skipped steps under `Errors`. The HTML workflow report is at `specifications/build/reports/specmatic/arazzo/html/index.html`.
